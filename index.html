@@ -439,7 +439,7 @@ const LOGO = "data:image/png;base64," + DB.logo;
 /* ================= CONFIGURAÇÃO DO BANCO (Supabase) =================
    Cole abaixo a Project URL e a chave "anon public" do seu projeto
    (Supabase > Settings > API). Sem isso o app mostra a tela de configuração. */
-const VERSAO = "v24 · 30/11/2026";   // aparece no fim da tela inicial
+const VERSAO = "v25 · 01/12/2026";   // aparece no fim da tela inicial
 const SUPABASE_URL = "https://ezptrpezbjodpdpahukf.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV6cHRycGV6YmpvZHBkcGFodWtmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY1NTA0MTEsImV4cCI6MjEwMjEyNjQxMX0.fHSXbJtGHq9pfiQMzuIq_NQ59MDydVjpu2SUZlSo9Ug";
 /* ==================================================================== */
@@ -2470,6 +2470,19 @@ function fechView(){
           ${vlr?`<td class="n"><b>${BRL(T('valor'))}</b></td>`:''}</tr>`;
         return html; })()}</tbody>
     </table></div>
+    ${(vlr && meusSetores().includes('CG') && SHIFTS.some(s=>s.setor==='CG')) ? (()=>{
+      const r=cgRateio(MES.ym);
+      return `<div class="rg-box" style="margin-top:10px">
+        <b>Cirurgia Geral · conferência do pacote</b>
+        <p style="margin:6px 0 0">O sobreaviso é <b>pacote mensal fechado</b>. A <b>sombra</b> sai
+        do pacote antes do rateio e está na tabela como linha própria — por isso o subtotal da
+        Cirurgia Geral é o pacote inteiro, e não apenas a soma dos cirurgiões.</p>
+        <div class="cgli" style="margin-top:8px"><span>Rateio entre os sobreavisos</span><span>${BRL(r.rateio)}</span></div>
+        <div class="cgli"><span>Sombra</span><span>+ ${BRL(r.sombra)}</span></div>
+        <div class="cgli"><span><b>Pacote do mês</b></span><span><b>${BRL(r.pacote)}</b></span></div>
+        <p style="margin:8px 0 0">As notas devem ser pedidas nessa composição. A soma das notas dos
+        cirurgiões, sozinha, não fecha o pacote.</p>
+      </div>`;})() : ''}
     <p style="font-size:12px;color:var(--mut);margin-top:10px">A pagar = todo plantão escalado, salvo os marcados como falta pela coordenação. Int. UI/UTI ✓ = somente internações <b>validadas pelo administrativo</b>, atribuídas ao executor. Registros aguardando validação não entram nos totais nem nos CSVs — cada internação validada sai no CSV com nº de atendimento, validador e data, para o pagamento extra.</p>`;
 }
 /* ---------- Auditoria ---------- */
@@ -3764,6 +3777,19 @@ function linhasPagamento(ym){
     if(stt!=='falta') r.valor += valorPlantao(s);
     (st(s.id).intern||[]).forEach(i=>{ if(i.val){ if(i.u==='UTI') r.uti++; else r.ui++; } });
   });
+  /* A sombra sai do pacote da Cirurgia Geral ANTES do rateio entre os dias.
+     Sem ela aqui, o contas médicas pede as notas pela lista de cirurgiões,
+     que soma apenas o rateio, e deixa a sombra de fora todo mês — foi o que
+     aconteceu. Com a linha própria, o subtotal da Cirurgia Geral passa a ser
+     o pacote inteiro, e a conferência fica na tela. */
+  const ymRef = ym || MES.ym;
+  if(alc.includes('CG') && podeVerValores() && lista.some(s=>s.setor==='CG')){
+    const Vs = getValores(ymRef+'-01');
+    const vSombra = Number(Vs.cg_sombra||0);
+    if(vSombra>0) mapa.set('CG|SOMBRA', {sg:'CG', setor:(SETORES.CG||{}).nome||'Cirurgia Geral',
+      funcao:'Sombra', medico:String(Vs.cg_sombra_quem||'A DEFINIR'), sombra:true,
+      prev:0, ok:0, falta:0, pend:0, ui:0, uti:0, valor:vSombra});
+  }
   const ordSg = sg => (SETORES[sg]||{}).ordem || 99;
   return [...mapa.values()].sort((a,b)=>
       ordSg(a.sg)-ordSg(b.sg)
@@ -3787,6 +3813,7 @@ const VALORES_PADRAO = {
   orto_plantao: 2000,                          // Ortopedia — valor único
   uti_coord: 20000,                            // coordenação da UTI (nota fiscal separada)
   cg_pacote: 44800, cg_sombra: 11616.40,       // Cirurgia Geral — pacote mensal e sombra
+  cg_sombra_quem: 'Matheus Serapião',          // a quem a sombra é paga no período
   cg_inc_fds: 20, cg_inc_fer: 50,              // acréscimos do rateio da CG, em %
   uro_mensal: 14000, neu_mensal: 6000,         // sobreavisos de valor mensal fixo
   ped_mensal: 30000,                           // sobreaviso 24h de pediatria
@@ -3818,6 +3845,7 @@ const CATALOGO_REGRAS = [
   ['Cirurgia Geral', [
     ['cg_pacote','Pacote mensal do sobreaviso','mês',''],
     ['cg_sombra','Sombra','mês','Sai do pacote antes do rateio entre os dias.'],
+    ['cg_sombra_quem','Sombra · a quem é paga','mês','Rodízio definido pela equipe. Aparece como linha própria na tabela de pagamento.'],
     ['cg_inc_fds','Acréscimo de fim de semana','%',''],
     ['cg_inc_fer','Acréscimo de feriado nacional','%','Prevalece sobre o de fim de semana quando o feriado cai em sábado ou domingo.']]],
   ['Urologia', [
@@ -3830,6 +3858,8 @@ const CATALOGO_REGRAS = [
     ['dir_mensal','Fixo mensal da diretoria médica','mês','Custo de gestão, nota fiscal separada. Aparece em Gestão e coordenação.']]]
 ];
 const REGRA_PCT = k => k==='cg_inc_fds' || k==='cg_inc_fer';
+// Nem toda regra é número: a sombra tem um nome, e quem o troca é a direção.
+const REGRA_TXT = k => k==='cg_sombra_quem';
 
 function getValores(iso){
   const cfg = S._valores || {};
@@ -4155,7 +4185,10 @@ function podeVerValores(){
   if(user.secretaria) return false;
   return user.tipo==='coord' || user.tipo==='adm' || user.diretor;
 }
-function fmtRegra(k,v){ return REGRA_PCT(k) ? Number(v).toLocaleString('pt-BR')+'%' : BRL(Number(v)); }
+function fmtRegra(k,v){
+  if(REGRA_TXT(k)) return String(v||'—');
+  return REGRA_PCT(k) ? Number(v).toLocaleString('pt-BR')+'%' : BRL(Number(v));
+}
 function regrasView(){
   if(!user.diretor) return `<div class="rg-box">Tela exclusiva da direção médica.</div>`;
   if(!podeVerValores()) return `<div class="rg-box">Sem acesso a valores de repasse.</div>`;
@@ -4173,7 +4206,7 @@ function regrasView(){
       ${itens.map(([k,rot,un,obs])=>`<div class="rg-row">
         <div class="rl"><div class="rn">${rot}</div>${obs?`<div class="ro">${obs}</div>`:''}</div>
         <div class="rv"><b>${fmtRegra(k,V[k])}</b>
-          <span>${REGRA_PCT(k)?'sobre o dia útil':'por '+un}</span></div>
+          <span>${REGRA_TXT(k)?'no período':REGRA_PCT(k)?'sobre o dia útil':'por '+un}</span></div>
         <button class="btn" onclick="abrirRegra('${k}')">editar</button>
       </div>`).join('')}
     `).join('')}
@@ -4204,8 +4237,8 @@ function abrirRegra(k){
     <h3>${grupo} · ${rot}</h3>
     <p style="margin:0 0 10px;font-size:13px;color:var(--mut);line-height:1.5">Valor atual:
       <b>${fmtRegra(k,V[k])}</b>${obs?'<br>'+obs:''}</p>
-    <label class="rg-lbl">Novo valor${REGRA_PCT(k)?' (em %)':' (em reais)'}</label>
-    <input type="text" inputmode="decimal" id="rg_v" value="${String(V[k]).replace('.',',')}">
+    <label class="rg-lbl">${REGRA_TXT(k)?'Novo nome':'Novo valor'+(REGRA_PCT(k)?' (em %)':' (em reais)')}</label>
+    <input type="text" ${REGRA_TXT(k)?'':'inputmode="decimal"'} id="rg_v" value="${REGRA_TXT(k)?String(V[k]||''):String(V[k]).replace('.',',')}">
     <label class="rg-lbl">A partir de qual data passa a valer</label>
     <input type="date" id="rg_d" value="${todayISO()}">
     <div id="rgerr" style="display:none;color:var(--danger);font-size:13px;font-weight:600;margin-bottom:10px"></div>
@@ -4224,11 +4257,19 @@ function salvarRegra(k){
   const rot=item?item[2]:k;
   const desde=(document.getElementById('rg_d').value||'').trim();
   if(!desde) return erro('Informe a data a partir da qual o novo valor vale.');
-  const n=parseFloat((document.getElementById('rg_v').value||'').replace(/\./g,'').replace(',','.'));
-  if(isNaN(n)||n<0) return erro('Valor inválido.');
-  if(REGRA_PCT(k) && n>200) return erro('Acréscimo acima de 200% — confira o número.');
-  const antes=Number(getValores(desde)[k]);
-  if(Math.abs(n-antes)<0.001){ toast('O valor não mudou.'); closeOv(); return; }
+  const bruto=(document.getElementById('rg_v').value||'').trim();
+  let n;
+  if(REGRA_TXT(k)){
+    if(bruto.length<3) return erro('Informe o nome de quem passa a receber.');
+    n=bruto;
+  } else {
+    n=parseFloat(bruto.replace(/\./g,'').replace(',','.'));
+    if(isNaN(n)||n<0) return erro('Valor inválido.');
+    if(REGRA_PCT(k) && n>200) return erro('Acréscimo acima de 200% — confira o número.');
+  }
+  const antes=REGRA_TXT(k) ? String(getValores(desde)[k]||'') : Number(getValores(desde)[k]);
+  const igual = REGRA_TXT(k) ? n===antes : Math.abs(n-antes)<0.001;
+  if(igual){ toast('O valor não mudou.'); closeOv(); return; }
   if(!confirm(`${rot}\n\n${fmtRegra(k,antes)} → ${fmtRegra(k,n)}\na partir de ${fmtD(desde)}\n\n`+
               `Lançamentos ANTERIORES a essa data mantêm o valor antigo.`)) return;
   const nv={...(S._valores||{})};
