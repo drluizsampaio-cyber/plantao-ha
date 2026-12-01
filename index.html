@@ -439,7 +439,7 @@ const LOGO = "data:image/png;base64," + DB.logo;
 /* ================= CONFIGURAÇÃO DO BANCO (Supabase) =================
    Cole abaixo a Project URL e a chave "anon public" do seu projeto
    (Supabase > Settings > API). Sem isso o app mostra a tela de configuração. */
-const VERSAO = "v23 · 24/11/2026";   // aparece no fim da tela inicial
+const VERSAO = "v24 · 30/11/2026";   // aparece no fim da tela inicial
 const SUPABASE_URL = "https://ezptrpezbjodpdpahukf.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV6cHRycGV6YmpvZHBkcGFodWtmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY1NTA0MTEsImV4cCI6MjEwMjEyNjQxMX0.fHSXbJtGHq9pfiQMzuIq_NQ59MDydVjpu2SUZlSo9Ug";
 /* ==================================================================== */
@@ -3790,6 +3790,7 @@ const VALORES_PADRAO = {
   cg_inc_fds: 20, cg_inc_fer: 50,              // acréscimos do rateio da CG, em %
   uro_mensal: 14000, neu_mensal: 6000,         // sobreavisos de valor mensal fixo
   ped_mensal: 30000,                           // sobreaviso 24h de pediatria
+  dir_mensal: 40000,                           // diretoria médica — custo de gestão
   bonus_ui: 150, bonus_uti: 250,               // por internação validada
   // datas especiais (valor do plantonista 1 e 2), por MM-DD
   especiais: { '06-23':1687.50, '06-24':1950, '12-24':1687.50, '12-25':1950, '12-31':1687.50, '01-01':1950 }
@@ -3824,7 +3825,9 @@ const CATALOGO_REGRAS = [
   ['Neurocirurgia', [
     ['neu_mensal','Valor mensal fixo','mês','']]],
   ['Pediatria', [
-    ['ped_mensal','Sobreaviso 24h · valor mensal','mês','Aparece em sobreavisos e na planilha de fixos; no consolidado conta uma vez.']]]
+    ['ped_mensal','Sobreaviso 24h · valor mensal','mês','Aparece em sobreavisos e na planilha de fixos; no consolidado conta uma vez.']]],
+  ['Diretoria Médica', [
+    ['dir_mensal','Fixo mensal da diretoria médica','mês','Custo de gestão, nota fiscal separada. Aparece em Gestão e coordenação.']]]
 ];
 const REGRA_PCT = k => k==='cg_inc_fds' || k==='cg_inc_fer';
 
@@ -4277,6 +4280,7 @@ const FIXOS = [
   ['Breno Cathalá',            'Coordenação da Ortopedia',    15000, 'gestao'],
   ['Luiz Sampaio',             'Coordenação da Cirurgia Geral',12000,'gestao'],
   ['Dênio Barros',             'Coordenação da Infectologia', 10500, 'gestao'],
+  ['Luiz Sampaio',             'Diretoria Médica',            null,  'gestao', 'dir_mensal'],
   ['Magno Cezar',              'Serviço de Nutrologia',       12000, 'apoio'],
   ['Alessandra de Faro',       'Gastroenterologia',           10000, 'apoio'],
   ['Rebeca Andrade',           'Psicologia',                   5000, 'apoio'],
@@ -4374,13 +4378,17 @@ function custosHM(ymArg){
   add('NEU', Number(V.neu_mensal||0));
   add('PED', Number(V.ped_mensal||0));
   add('UNI', bUI+bUTI);
-  FIXOS.forEach(f=>{ if(f[4]) return;
+  // Neurocirurgia e Pediatria já entraram acima, pelo sobreaviso: não contam de novo.
+  const JA_CONTADOS = ['neu_mensal','ped_mensal'];
+  FIXOS.forEach(f=>{ if(JA_CONTADOS.includes(f[4])) return;
     const sg = /Emergência/.test(f[1])?'EME' : /Internamento/.test(f[1])?'UNI'
              : /UTI/.test(f[1])?'UTI' : /Ortopedia/.test(f[1])?'ORT'
-             : /Cirurgia Geral/.test(f[1])?'CG' : 'OUTROS';
+             : /Cirurgia Geral/.test(f[1])?'CG'
+             : /Diretoria/.test(f[1])?'DIR' : 'OUTROS';
     add(sg, vFixo(f));
   });
-  const nomeSg = sg => (SETORES[sg]||{}).nome || (sg==='PED'?'Pediatria':'Outros serviços');
+  const nomeSg = sg => (SETORES[sg]||{}).nome
+    || (sg==='PED'?'Pediatria' : sg==='DIR'?'Diretoria médica' : 'Outros serviços');
   const setores = Object.entries(porSetor).map(([sg,v])=>[nomeSg(sg), v, sg])
     .filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
   const totalSetores = setores.reduce((a,s)=>a+s[1],0);
