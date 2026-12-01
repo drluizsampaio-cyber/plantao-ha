@@ -196,7 +196,16 @@ h2{font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:.1em;c
 .calgrid button.srv-multi{background:linear-gradient(135deg,var(--c1) 0 50%,var(--c2) 50% 100%)}
 .calgrid button.sel{background:var(--navy) !important;color:#fff}
 .mesnav{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:12px}
-.mesnav-lbl{font-size:16px;font-weight:800;color:var(--navy);min-width:150px;text-align:center}
+.mesnav-lbl{font-size:16px;font-weight:800;color:var(--navy);min-width:150px;text-align:center;
+  font-family:inherit;background:none;border:0;padding:6px 10px;border-radius:10px}
+button.mesnav-lbl{cursor:pointer}
+button.mesnav-lbl:hover{background:var(--ice)}
+.meslista{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.mesopt{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;
+  padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--paper);
+  font-family:inherit;font-size:14.5px;font-weight:700;color:var(--navy);cursor:pointer;text-align:left}
+.mesopt .mo-sub{font-size:11.5px;font-weight:600;color:var(--mut)}
+.mesopt.on{border-color:var(--royal);background:var(--ice)}
 .tag-atual{font-size:10px;background:var(--royal);color:#fff;padding:2px 7px;border-radius:20px;font-weight:700;vertical-align:middle}
 .mesnav-seta{width:38px;height:38px;border-radius:50%;border:1.5px solid var(--line);background:var(--paper);font-size:22px;line-height:1;color:var(--navy);cursor:pointer;display:flex;align-items:center;justify-content:center}
 .mesnav-seta:disabled{opacity:.3;cursor:default}
@@ -439,7 +448,7 @@ const LOGO = "data:image/png;base64," + DB.logo;
 /* ================= CONFIGURAÇÃO DO BANCO (Supabase) =================
    Cole abaixo a Project URL e a chave "anon public" do seu projeto
    (Supabase > Settings > API). Sem isso o app mostra a tela de configuração. */
-const VERSAO = "v25 · 01/12/2026";   // aparece no fim da tela inicial
+const VERSAO = "v27 · 01/12/2026";   // aparece no fim da tela inicial
 const SUPABASE_URL = "https://ezptrpezbjodpdpahukf.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV6cHRycGV6YmpvZHBkcGFodWtmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY1NTA0MTEsImV4cCI6MjEwMjEyNjQxMX0.fHSXbJtGHq9pfiQMzuIq_NQ59MDydVjpu2SUZlSo9Ug";
 /* ==================================================================== */
@@ -1228,6 +1237,7 @@ function hubView(){
     t.push(`</div>`);
     t.push(`<div class="hubsec">Consulta</div><div class="hub">`);
     t.push(tile('🕐','#E8EEFB','Agora','Quem está no hospital','agora'));
+    t.push(tile('📅','#E8EEFB','Escala do hospital','Todos os setores · '+MES.label,'escala'));
     t.push(tile('🔍','#EFE8FB','Auditoria','Registro de tudo que foi feito','aud'));
     t.push(`</div>`);
   }
@@ -1315,19 +1325,30 @@ function agoraView(){
 }
 function cap(s){ return s.charAt(0).toUpperCase()+s.slice(1); }
 
+/* Navegação de mês. Vivia dentro da tela de Escala, e quem não tem essa tela
+   — o administrativo — ficava preso ao mês corrente: no dia 01 o app abria em
+   dezembro e não havia como voltar para fechar novembro. Agora é função, e
+   aparece em toda tela que fala de uma competência. */
+function barraMes(){
+  const disp = mesesDisponiveis();
+  const idx = disp.indexOf(MES.ym);
+  const temAnterior = idx>0, temProximo = idx>=0 && idx<disp.length-1;
+  return `<div class="mesnav">
+      <button class="mesnav-seta" ${temAnterior?`onclick="trocarMes('${disp[idx-1]}')"`:'disabled'} aria-label="Mês anterior">‹</button>
+      <button class="mesnav-lbl" onclick="openMes()" aria-label="Escolher o mês de referência">${MES.label} ▾</button>
+      <button class="mesnav-seta" ${temProximo?`onclick="trocarMes('${disp[idx+1]}')"`:'disabled'} aria-label="Próximo mês">›</button>
+    </div>${!MES.corrente && ESCALAS[ymAtual()]?`<div style="text-align:center;margin:-4px 0 10px"><button class="btn" style="padding:5px 12px;font-size:12px" onclick="trocarMes('${ymAtual()}')">↺ Voltar ao mês atual</button></div>`:''}`;
+}
+// Mês imediatamente anterior ao ativo, entre os que existem.
+function mesAnterior(){
+  const disp = mesesDisponiveis(), i = disp.indexOf(MES.ym);
+  return i>0 ? disp[i-1] : null;
+}
 /* ---------- Escala ---------- */
 function escalaView(){
   const off = (new Date(MES.y, MES.m-1, 1).getDay()+6)%7; // seg=0
   const hoje = todayISO();
-  // navegação de mês por setas (entre meses já cadastrados)
-  const disp = mesesDisponiveis();
-  const idx = disp.indexOf(MES.ym);
-  const temAnterior = idx>0, temProximo = idx>=0 && idx<disp.length-1;
-  const seletor = `<div class="mesnav">
-      <button class="mesnav-seta" ${temAnterior?`onclick="trocarMes('${disp[idx-1]}')"`:'disabled'} aria-label="Mês anterior">‹</button>
-      <div class="mesnav-lbl">${MES.label}</div>
-      <button class="mesnav-seta" ${temProximo?`onclick="trocarMes('${disp[idx+1]}')"`:'disabled'} aria-label="Próximo mês">›</button>
-    </div>${!MES.corrente && ESCALAS[ymAtual()]?`<div style="text-align:center;margin:-4px 0 10px"><button class="btn" style="padding:5px 12px;font-size:12px" onclick="trocarMes('${ymAtual()}')">↺ Voltar ao mês atual</button></div>`:''}`;
+  const seletor = barraMes();
   const fer = feriadosDe(MES.y);
   // dias em que o MÉDICO logado tem plantão, com a(s) cor(es) do tipo de serviço
   const meusDias = {};   // iso -> Set de classes de cor
@@ -1411,7 +1432,33 @@ function escalaView(){
 }
 function pick(d){ selDate=d; render(); }
 function setor(x){ selSetor = (x==='TODOS'||vejoSetor(x)) ? x : 'TODOS'; render(); }
-function trocarMes(ym){ if(!ESCALAS[ym]) return; mesAtivo=ym; selSetor='TODOS'; loadEscala();
+/* Escolher a competência numa lista. As setas servem para andar de um em um;
+   quem precisa saltar para um mês específico — o administrativo, ao fechar —
+   escolhe aqui. */
+function openMes(){
+  const disp=mesesDisponiveis();
+  if(!disp.length){ toast('Nenhuma competência no app.'); return; }
+  const ov=novoOverlay();
+  ov.innerHTML=`<div class="sheet" style="max-height:80dvh;overflow-y:auto">
+    <h3>Mês de referência</h3>
+    <p style="font-size:12.5px;color:var(--mut)">Escala, fechamento, tabela de pagamento e custos
+    passam todos para a competência escolhida.</p>
+    <div class="meslista">${disp.slice().reverse().map(ym=>{
+      const e=ESCALAS[ym]||{}, n=(e.shifts||[]).length;
+      const rasc=rascSetores(ym).filter(vejoRascunho);
+      return `<button class="mesopt${ym===MES.ym?' on':''}" onclick="trocarMes('${ym}')">
+        <span>${rotuloMes(ym)}${ym===MES.ym?' ✓':''}
+          <div class="mo-sub">${n} plantões${ym===ymAtual()?' · mês atual':''}${
+            rasc.length?' · rascunho: '+nomesSetores(rasc):''}</div></span>
+        <span style="color:var(--mut);font-size:18px">›</span></button>`;}).join('')}</div>
+    <div class="row"><button class="btn" onclick="closeOv()">Fechar</button></div>
+  </div>`;
+  ov.addEventListener('click',e=>{ if(e.target===ov) closeOv(); });
+  document.body.appendChild(ov);
+}
+function trocarMes(ym){ if(!ESCALAS[ym]) return;
+  document.querySelectorAll('.overlay').forEach(o=>o.remove());
+  mesAtivo=ym; selSetor='TODOS'; loadEscala();
   // ao trocar de mês, posiciona no dia 1 (ou hoje, se for o mês corrente)
   selDate = (ym===ymAtual()) ? todayISO() : ym+'-01';
   render(); window.scrollTo(0,0);
@@ -2406,7 +2453,20 @@ function fechView(){
   const totPend = p.internAg.length + p.trocasNV.length + p.defs.length + (verOcor?p.ocor:0);
   const chip = (n,rot,tipo) => `<button class="pendchip${n?' on':''}" ${n?`onclick="irPendencia('${tipo}')"`:'disabled'}>
       <span class="pendn">${n}</span><span class="pendl">${rot}</span></button>`;
+  /* Virou o mês e o fechamento é sempre do anterior: no dia 01 o app abre na
+     competência nova e quem pede as notas precisa da que acabou. */
+  const ant = mesAnterior();
+  const atalhoAnterior = (MES.corrente && ant) ? `
+    <div class="rg-box" style="margin:0 0 10px">
+      <div style="display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap">
+        <span>Fechando a competência anterior? <b>${rotuloMes(ant)}</b> continua aqui.</span>
+        <button class="btn" style="padding:6px 12px;font-size:12px;white-space:nowrap"
+          onclick="trocarMes('${ant}')">Ir para ${rotuloMes(ant)}</button>
+      </div>
+    </div>` : '';
   return `
+    ${barraMes()}
+    ${atalhoAnterior}
     <div class="kpis" style="grid-template-columns:repeat(3,1fr)">
       <div class="kpi"><div class="v">${SHIFTS.length}</div><div class="l">Previstos</div></div>
       <div class="kpi g"><div class="v">${tot('ok')}</div><div class="l">A pagar</div></div>
@@ -2427,6 +2487,7 @@ function fechView(){
       </div>
     </div>
     <div class="tools">
+      ${podeVerValores()?`<button class="btn pri" onclick="openPainel()">Painel de pagamento · e-mail</button>`:''}
       <button class="btn pri" onclick="exportPagamento()">Exportar tabela de pagamento (CSV)</button>
       <button class="btn pri" onclick="exportCSV()">Exportar plantão a plantão (CSV)</button>
       <button class="btn pri" onclick="exportIntern()">Exportar internações (CSV)</button>
@@ -2718,6 +2779,147 @@ function printFolha(){
     <table><thead><tr><th>Data</th><th>Dia</th><th>Função</th><th>Horário</th><th>Nome do plantonista</th><th>Assinatura e carimbo</th></tr></thead>
     <tbody>${folhaPostos().map(s=>`<tr><td>${fmtD(s.data)}</td><td>${s.dia}</td><td>${s.papel}</td><td class="mono">${s.hini} – ${s.hfim}</td><td class="sig"></td><td class="sig"></td></tr>`).join('')}</tbody></table>
     <p style="font-size:11px;color:#666;margin-top:8px">Somente postos de plantonista da Emergência. Os horários já vêm preenchidos conforme a escala. O nome é preenchido à mão por quem efetivamente cumprir o plantão — assim a folha continua válida mesmo havendo trocas. Hospitalista e prescritor da Internação não constam nesta folha.</p>`;
+  window.print();
+}
+
+/* ---------- Painel de pagamento para o corporativo ----------
+   É o documento que o administrativo encaminha pedindo aprovação do mês. Era
+   montado à mão, fora do app, e era nele que os erros apareciam: a diretoria
+   médica não constava e a Cirurgia Geral ia sem a sombra. Agora sai daqui,
+   pela competência escolhida, e fecha no mesmo total do painel de custos. */
+function painelPagamento(ymArg){
+  const ym = ymArg || MES.ym;
+  const V  = getValores(ym+'-01');
+  const LS = shiftsDoMes(ym).filter(s=>statusOf(s)!=='falta');
+  const vFixo = f => f[2]!=null ? Number(f[2]) : Number(V[f[4]]||0);
+  const soma  = f => LS.filter(f).reduce((a,s)=>a+valorPlantao(s),0);
+  const diarUTI = s => s.setor==='UTI' && /Diarista/.test(s.papel);
+  const terceiro= s => s.setor==='EME' && /Diarista/.test(s.papel);
+
+  // 1 · serviços fixos: coordenações primeiro, depois os demais serviços
+  const linha = f => ({nome:f[0], servico:f[1], valor:vFixo(f)});
+  const gest  = FIXOS.filter(f=>f[3]==='gestao').map(linha)
+                     .sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  const apoio = FIXOS.filter(f=>f[3]==='apoio').map(linha);
+  const fixos = [...gest];
+  // O diarismo da UTI é pago como serviço, pelos dias do mês, e não entra no
+  // bloco da UTI — é assim que o corporativo lê hoje.
+  const dias = LS.filter(diarUTI);
+  if(dias.length) fixos.push({nome:String(V.uti_diarismo_quem||'A DEFINIR'),
+    servico:'Diarismo', detalhe:`${dias.length} × ${BRL(Number(V.uti_diarista||0))}`,
+    valor:soma(diarUTI)});
+  fixos.push(...apoio);
+  const fixosTotal = fixos.reduce((a,l)=>a+l.valor,0);
+
+  // 2 · blocos por serviço
+  const r = cgRateio(ym);
+  const blocos=[];
+  const bloco=(rot,valor,sub)=>{ if(valor>0.004) blocos.push({rot,valor,sub:sub||null}); };
+  bloco('UTI', soma(s=>s.setor==='UTI' && !diarUTI(s)));
+  bloco('CIRURGIA GERAL', Number(V.cg_pacote||0), [
+    ['Rateio entre os sobreavisos', r.rateio],
+    ['Sombra'+(V.cg_sombra_quem?' · '+V.cg_sombra_quem:''), r.sombra]]);
+  bloco('UROLOGIA', Number(V.uro_mensal||0));
+  bloco('ORTOPEDIA', soma(s=>s.setor==='ORT'));
+  bloco('EMERGÊNCIA', soma(s=>s.setor==='EME' && !terceiro(s)));
+  bloco('3º PLANTONISTA', soma(terceiro));
+  bloco('HOSPITALISTA / PRESCRITOR', soma(s=>s.setor==='UNI'));
+
+  // 3 · produção do mês, quando houver internação validada
+  let bUI=0,bUTI=0,nUI=0,nUTI=0;
+  LS.forEach(s=>{ const vd=getValores(s.data);
+    (st(s.id).intern||[]).forEach(i=>{ if(!internLiberada(s,i)) return;
+      if(i.u==='UTI'){ bUTI+=Number(vd.bonus_uti||0); nUTI++; }
+      else { bUI+=Number(vd.bonus_ui||0); nUI++; } }); });
+  if(bUI+bUTI>0.004) bloco('PRODUÇÃO · INTERNAÇÕES VALIDADAS', bUI+bUTI,
+    [...(nUI ?[[`Conversões UI · ${nUI} × ${BRL(Number(V.bonus_ui||0))}`,  bUI ]]:[]),
+     ...(nUTI?[[`Conversões UTI · ${nUTI} × ${BRL(Number(V.bonus_uti||0))}`, bUTI]]:[])]);
+
+  const total = fixosTotal + blocos.reduce((a,b)=>a+b.valor,0);
+  return {ym, label:rotuloMes(ym), fixos, fixosTotal, blocos, total};
+}
+/* O texto pronto para colar no e-mail, no formato que o corporativo já recebe. */
+function textoPainel(ymArg){
+  const p=painelPagamento(ymArg), L=[];
+  L.push('Prezados,','');
+  L.push('Solicito aprovação para seguir com o pagamento dos seguintes serviços, '
+        +`competência ${p.label.toUpperCase()}:`,'');
+  L.push('COORDENAÇÕES E SERVIÇOS FIXOS');
+  p.fixos.forEach(f=>L.push(
+    `${f.nome.toUpperCase()} (${f.servico.toUpperCase()}${f.detalhe?' - '+f.detalhe:''})`
+    +'\t'+BRL(f.valor)));
+  L.push('SUBTOTAL\t'+BRL(p.fixosTotal),'');
+  p.blocos.forEach(b=>{
+    L.push(`${b.rot} - ${BRL(b.valor)}`);
+    (b.sub||[]).forEach(([rot,v])=>L.push(`     ${rot} - ${BRL(v)}`));
+    L.push('');
+  });
+  L.push(`TOTAL GERAL - ${BRL(p.total)}`,'');
+  L.push(`Gerado pelo Plantão HA · ${VERSAO} · ${new Date().toLocaleString('pt-BR')}`);
+  return L.join('\n');
+}
+function openPainel(){
+  if(!podeVerValores()){ toast('Seu perfil não vê valores de repasse.'); return; }
+  const p=painelPagamento(MES.ym);
+  const ov=novoOverlay();
+  ov.innerHTML=`<div class="sheet" style="max-height:88dvh;overflow-y:auto">
+    <h3>Painel de pagamento · ${MES.label}</h3>
+    <p style="font-size:12.5px;color:var(--mut)">Texto pronto para o e-mail de aprovação, com os
+    serviços fixos discriminados e o total de cada bloco. <b>Confira a competência</b> antes de
+    enviar — ela é a que está selecionada no app.</p>
+    <div class="rg-box" style="margin:0 0 10px">
+      <div class="cgli"><span>Serviços fixos</span><span>${BRL(p.fixosTotal)}</span></div>
+      ${p.blocos.map(b=>`<div class="cgli"><span>${b.rot}</span><span>${BRL(b.valor)}</span></div>`).join('')}
+      <div class="cgli"><span><b>Total geral</b></span><span><b>${BRL(p.total)}</b></span></div>
+    </div>
+    <textarea id="painelTxt" readonly style="width:100%;height:38vh;white-space:pre;overflow:auto;
+      font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.55">${
+      textoPainel(MES.ym).replace(/&/g,'&amp;').replace(/</g,'&lt;')}</textarea>
+    <div class="row" style="margin-top:8px">
+      <button class="btn" onclick="closeOv()">Fechar</button>
+      <button class="btn pri" onclick="copiarPainel()">Copiar texto</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button class="btn" onclick="printPainel()">Imprimir ou salvar em PDF</button>
+    </div>
+  </div>`;
+  ov.addEventListener('click',e=>{ if(e.target===ov) closeOv(); });
+  document.body.appendChild(ov);
+  log('Painel de pagamento gerado', MES.label+' · total '+BRL(p.total));
+}
+function copiarPainel(){
+  const ta=document.getElementById('painelTxt'); if(!ta) return;
+  const feito=()=>toast('Texto copiado — cole no e-mail.');
+  const manual=()=>toast('Selecione o texto e copie pelo teclado.');
+  ta.focus(); ta.select(); try{ ta.setSelectionRange(0, ta.value.length); }catch(e){}
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(ta.value).then(feito).catch(()=>{
+      try{ document.execCommand('copy') ? feito() : manual(); }catch(e){ manual(); } });
+    return;
+  }
+  try{ document.execCommand('copy') ? feito() : manual(); }catch(e){ manual(); }
+}
+function printPainel(){
+  const p=painelPagamento(MES.ym);
+  log('Painel de pagamento impresso', MES.label);
+  orientarPagina('portrait');
+  const pa=document.getElementById('printArea');
+  pa.className='';
+  const lin=(a,b,neg)=>`<tr><td${neg?' style="font-weight:700"':''}>${a}</td>
+    <td class="n"${neg?' style="font-weight:700"':''}>${b}</td></tr>`;
+  pa.innerHTML=`<div class="ph"><img src="${LOGO}" alt=""><div>
+      <h1>PAINEL DE PAGAMENTO – ${p.label.toUpperCase()}</h1>
+      <div class="pi">Hospital Alagoinhas · Solicitação de aprovação de honorários médicos ·
+      Gerado pelo Plantão HA em ${new Date().toLocaleString('pt-BR')} por ${autor()}</div>
+    </div></div>
+    <table><thead><tr><th>Coordenações e serviços fixos</th><th style="text-align:right">Valor</th></tr></thead>
+      <tbody>${p.fixos.map(f=>lin(`${f.nome} — ${f.servico}${f.detalhe?' ('+f.detalhe+')':''}`,
+        BRL(f.valor))).join('')}
+      ${lin('Subtotal dos serviços fixos', BRL(p.fixosTotal), true)}</tbody></table>
+    <table style="margin-top:10px"><thead><tr><th>Serviço</th><th style="text-align:right">Valor</th></tr></thead>
+      <tbody>${p.blocos.map(b=>lin(b.rot, BRL(b.valor), true)
+        + (b.sub||[]).map(([rot,v])=>lin('&nbsp;&nbsp;&nbsp;'+rot, BRL(v))).join('')).join('')}
+      ${lin('TOTAL GERAL', BRL(p.total), true)}</tbody></table>`;
   window.print();
 }
 
@@ -3810,6 +4012,7 @@ const VALORES_PADRAO = {
   hospitalista: 1150,                          // fixo
   prescritor_semana: 550, prescritor_fds: 650, // Plantonista UNI
   uti_plantao: 1800, uti_diarista: 500,        // UTI — valor único, sem variação de dia
+  uti_diarismo_quem: 'Poliana Requião',        // a quem o diarismo da UTI é pago
   orto_plantao: 2000,                          // Ortopedia — valor único
   uti_coord: 20000,                            // coordenação da UTI (nota fiscal separada)
   cg_pacote: 44800, cg_sombra: 11616.40,       // Cirurgia Geral — pacote mensal e sombra
@@ -3839,6 +4042,7 @@ const CATALOGO_REGRAS = [
   ['UTI', [
     ['uti_plantao','Plantão','12h','Sem diferença em fim de semana ou feriado. Não exibido ao plantonista: o repasse é pacote único da PJ.'],
     ['uti_diarista','Diarismo','dia','Nota fiscal separada.'],
+    ['uti_diarismo_quem','Diarismo · a quem é pago','mês','Entra como linha própria nos serviços fixos do painel de pagamento.'],
     ['uti_coord','Coordenação','mês','Nota fiscal separada.']]],
   ['Ortopedia', [
     ['orto_plantao','Plantão','12h','Sem diferença em fim de semana ou feriado.']]],
@@ -3859,7 +4063,7 @@ const CATALOGO_REGRAS = [
 ];
 const REGRA_PCT = k => k==='cg_inc_fds' || k==='cg_inc_fer';
 // Nem toda regra é número: a sombra tem um nome, e quem o troca é a direção.
-const REGRA_TXT = k => k==='cg_sombra_quem';
+const REGRA_TXT = k => k==='cg_sombra_quem' || k==='uti_diarismo_quem';
 
 function getValores(iso){
   const cfg = S._valores || {};
@@ -4014,6 +4218,7 @@ function finView(){
   linhas.sort((a,b)=>b.d.total-a.d.total);
   const geral=linhas.reduce((a,x)=>a+x.d.total,0);
   return `
+    ${barraMes()}
     ${painelMeu}
     <div class="kpis" style="grid-template-columns:repeat(2,1fr)">
       <div class="kpi"><div class="v" style="font-size:18px">${BRL(geral)}</div><div class="l">Total do mês</div></div>
@@ -4326,6 +4531,7 @@ const FIXOS = [
   ['Alessandra de Faro',       'Gastroenterologia',           10000, 'apoio'],
   ['Rebeca Andrade',           'Psicologia',                   5000, 'apoio'],
   ['Antônio de Araujo Dantas', 'Serviço Social',               3500, 'apoio'],
+  ['Livia Ribeiro Viera',      'Serviço Social',               3500, 'apoio'],
   ['Marlene Ramalho',          'Fonoaudiologia',               1500, 'apoio'],
   ['Adroaldo Rossetti',        'Sobreaviso de Neurocirurgia',  null, 'apoio', 'neu_mensal'],
   ['Marlon Mascarenhas',       'Sobreaviso de Pediatria',      null, 'apoio', 'ped_mensal']
@@ -4697,6 +4903,7 @@ function biView(){
   const difere = Math.abs(h.total - h.totalSetores) > 0.01;
   const mil = v => 'R$ '+(v/1000).toLocaleString('pt-BR',{maximumFractionDigits:0})+' mil';
   return `<div>
+    ${barraMes()}
     <div class="now-head">
       <div class="t">Custos de honorários médicos · ${MES.label}</div>
       <div class="big">${BRL(h.total)}</div>
