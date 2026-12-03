@@ -48,6 +48,9 @@ header .who button{color:var(--royal);font-size:12px;font-weight:600;text-decora
 .login label{display:block;text-align:left;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:18px 0 6px}
 .login select{width:100%;padding:13px;border:1.5px solid var(--line);border-radius:10px;background:var(--paper)}
 .login .go{width:100%;margin-top:26px;background:var(--navy);color:#fff;font-weight:700;font-size:16px;padding:15px;border-radius:12px}
+.login .lnk{display:block;width:100%;margin-top:12px;background:none;border:0;padding:8px;
+  font-family:inherit;font-size:14px;font-weight:700;color:var(--royal);
+  text-decoration:underline;cursor:pointer}
 .login .go:active{transform:scale(.98)}
 .login .note{margin-top:20px;font-size:12px;color:var(--mut)}
 
@@ -448,11 +451,18 @@ const LOGO = "data:image/png;base64," + DB.logo;
 /* ================= CONFIGURAÇÃO DO BANCO (Supabase) =================
    Cole abaixo a Project URL e a chave "anon public" do seu projeto
    (Supabase > Settings > API). Sem isso o app mostra a tela de configuração. */
-const VERSAO = "v29 · 03/12/2026";   // aparece no fim da tela inicial
+const VERSAO = "v30 · 03/12/2026";   // aparece no fim da tela inicial
 const SUPABASE_URL = "https://ezptrpezbjodpdpahukf.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV6cHRycGV6YmpvZHBkcGFodWtmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY1NTA0MTEsImV4cCI6MjEwMjEyNjQxMX0.fHSXbJtGHq9pfiQMzuIq_NQ59MDydVjpu2SUZlSo9Ug";
 /* ==================================================================== */
 const CONFIGURADO = SUPABASE_URL.startsWith('https://');
+/* O link de redefinição chega com marcas no endereço, e o cliente do Supabase
+   as consome e limpa assim que é criado. Por isso a leitura vem antes dele. */
+const _url = (location.hash||'') + ' ' + (location.search||'');
+const VEIO_RECUPERACAO = /type=recovery/.test(_url);
+const ERRO_LINK = (()=>{ const m=/error_description=([^&]*)/.exec(_url);
+  return m ? decodeURIComponent(m[1].replace(/\+/g,' ')) : ''; })();
+let recuperando = VEIO_RECUPERACAO;
 const supa = (CONFIGURADO && window.supabase) ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
 /* ---------- estado compartilhado: cache local espelhando o banco ---------- */
@@ -995,8 +1005,59 @@ function loginView(){
     <input type="password" id="senha" placeholder="sua senha" autocomplete="current-password" style="width:100%;padding:13px;border:1.5px solid var(--line);border-radius:10px;background:var(--paper)" onkeydown="if(event.key==='Enter')doLogin()">
     <div id="pwerr" style="display:none;color:var(--danger);font-size:13px;font-weight:600;text-align:left;margin-top:8px"></div>
     <button class="go" id="btnentrar" onclick="doLogin()">Entrar</button>
+    <button type="button" class="lnk" onclick="openEsqueci()">Esqueci minha senha</button>
+    ${ERRO_LINK?`<div style="margin-top:10px;background:var(--warnbg);border:1.5px solid var(--warn);border-radius:10px;padding:12px;font-size:13px;text-align:left">
+      O link de redefinição não valeu: <b>${ERRO_LINK}</b>.<br>Links expiram em 1 hora e só
+      funcionam uma vez — peça um novo em “Esqueci minha senha”.</div>`:''}
     <div class="note">Acesso individual · escala ativa: ${MES.label}<br>Dados sincronizados entre todos os usuários em tempo real.<br>Sem acesso? Fale com a coordenação médica.</div>
   </div>`;
+}
+/* Pedido de redefinição. O link vai para o e-mail DA PRÓPRIA PESSOA e é ela
+   quem escolhe a nova senha — ninguém, nem a direção, chega a ver ou definir
+   a senha de outro. Fazer de outro jeito exigiria a chave de administrador do
+   banco dentro desta página, que qualquer um lê no código-fonte. */
+function openEsqueci(){
+  const pre=((document.getElementById('lemail')||{}).value||'').trim();
+  const ov=novoOverlay();
+  ov.innerHTML=`<div class="sheet">
+    <h3>Esqueci minha senha</h3>
+    <p>Informe o e-mail com que você entra no app. Enviamos para ele um
+    <b>link de redefinição</b>: ao abrir o link no celular, o próprio app pede a sua nova
+    senha. <b>Só você escolhe a sua senha</b> — nem a coordenação nem a direção têm acesso a ela.</p>
+    <input type="email" id="esqEmail" placeholder="seu e-mail cadastrado" value="${pre}"
+      autocomplete="username" style="width:100%;padding:13px;border:1.5px solid var(--line);border-radius:10px">
+    <div id="esqerr" style="display:none;color:var(--danger);font-size:13px;font-weight:600;margin:8px 0"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" onclick="closeOv()">Cancelar</button>
+      <button class="btn pri" id="esqbtn" onclick="enviarRecuperacao()">Enviar link</button>
+    </div>
+    <div class="rg-box" style="margin-top:14px">
+      <b>Como funciona</b>
+      <p style="margin:6px 0 0">O link chega no seu e-mail em alguns minutos, vale por
+      <b>1 hora</b> e só funciona <b>uma vez</b>. Se não encontrar, <b>confira a caixa de spam</b>.</p>
+      <p style="margin:8px 0 0">Se mesmo assim não chegar, <b>fale com a direção médica</b>: o
+      envio de e-mails do aplicativo é limitado e pode falhar. Nesse caso a redefinição é liberada
+      manualmente pela direção, e é preciso avisá-la — ela não é notificada sozinha.</p>
+    </div>
+  </div>`;
+  ov.addEventListener('click',e=>{ if(e.target===ov) closeOv(); });
+  document.body.appendChild(ov);
+}
+async function enviarRecuperacao(){
+  const err=document.getElementById('esqerr');
+  const aviso=m=>{ err.textContent=m; err.style.display='block'; };
+  const email=((document.getElementById('esqEmail')||{}).value||'').trim().toLowerCase();
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return aviso('Informe um e-mail válido.');
+  const btn=document.getElementById('esqbtn');
+  if(btn){ btn.disabled=true; btn.textContent='Enviando…'; }
+  const {error} = await supa.auth.resetPasswordForEmail(email,
+    {redirectTo: location.origin + location.pathname});
+  if(btn){ btn.disabled=false; btn.textContent='Enviar link'; }
+  if(error) return aviso('Não foi possível enviar agora: '+error.message
+    +' — tente de novo em alguns minutos ou fale com a direção médica.');
+  closeOv();
+  // Resposta igual exista ou não a conta: não revela quem tem cadastro.
+  toast('Se este e-mail estiver cadastrado, o link já foi enviado. Confira também o spam.');
 }
 async function doLogin(){
   const email=(document.getElementById('lemail').value||'').trim().toLowerCase();
@@ -1081,10 +1142,10 @@ function primeiroAcessoView(){
       <button onclick="logout()">sair</button></div></header>
   <main><div class="pa">
     <div class="pa-box">
-      <h3>Defina sua senha</h3>
-      <p>Este é seu primeiro acesso. A senha que a coordenação enviou foi montada a partir do seu
-        nome, então qualquer pessoa que o conheça poderia entrar no seu lugar. Escolha uma senha
-        sua para continuar.</p>
+      <h3>${recuperando?'Defina a sua nova senha':'Defina sua senha'}</h3>
+      <p>${recuperando
+        ? 'Você chegou aqui pelo link de redefinição enviado ao seu e-mail. Escolha agora a sua nova senha — ela passa a valer imediatamente e o link deixa de funcionar.'
+        : 'Este é seu primeiro acesso. A senha que a coordenação enviou foi montada a partir do seu nome, então qualquer pessoa que o conheça poderia entrar no seu lugar. Escolha uma senha sua para continuar.'}</p>
       <input type="password" id="pa1" placeholder="Nova senha (mín. 8 caracteres)" autocomplete="new-password">
       <input type="password" id="pa2" placeholder="Repita a nova senha" autocomplete="new-password">
       <div class="err" id="paerr"></div>
@@ -1104,6 +1165,8 @@ async function salvarPrimeiroAcesso(){
     return erro('A senha não pode conter "'+ini+'", que veio do seu e-mail. Escolha outra.');
   const {error}=await supa.auth.updateUser({password:a});
   if(error) return erro('Não foi possível alterar: '+error.message);
+  recuperando=false;
+  try{ history.replaceState(null,'',location.pathname); }catch(e){}   // limpa o link do endereço
   /* a RLS bloqueia UPDATE sem devolver erro: só zero linhas. O .select() revela. */
   const {data:upd, error:e2} = await supa.from('perfis')
     .update({senha_trocada:true}).eq('user_id',user.uid).select('user_id');
@@ -5053,6 +5116,9 @@ async function iniciar(){
   try{
     const {data:{session}} = await supa.auth.getSession();
     if(session) await aposLogin(session);
+    // Veio pelo link do e-mail: a única coisa a fazer agora é definir a senha.
+    if(recuperando && user){ user.senhaTrocada=false; render(); }
+    if(!session && recuperando){ recuperando=false; }
   }catch(e){ console.error(e); }
 }
 iniciar();
