@@ -448,7 +448,7 @@ const LOGO = "data:image/png;base64," + DB.logo;
 /* ================= CONFIGURAÇÃO DO BANCO (Supabase) =================
    Cole abaixo a Project URL e a chave "anon public" do seu projeto
    (Supabase > Settings > API). Sem isso o app mostra a tela de configuração. */
-const VERSAO = "v27 · 01/12/2026";   // aparece no fim da tela inicial
+const VERSAO = "v29 · 03/12/2026";   // aparece no fim da tela inicial
 const SUPABASE_URL = "https://ezptrpezbjodpdpahukf.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV6cHRycGV6YmpvZHBkcGFodWtmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY1NTA0MTEsImV4cCI6MjEwMjEyNjQxMX0.fHSXbJtGHq9pfiQMzuIq_NQ59MDydVjpu2SUZlSo9Ug";
 /* ==================================================================== */
@@ -1083,7 +1083,7 @@ function primeiroAcessoView(){
     <div class="pa-box">
       <h3>Defina sua senha</h3>
       <p>Este é seu primeiro acesso. A senha que a coordenação enviou foi montada a partir do seu
-        e-mail, então qualquer pessoa que o conheça poderia entrar no seu lugar. Escolha uma senha
+        nome, então qualquer pessoa que o conheça poderia entrar no seu lugar. Escolha uma senha
         sua para continuar.</p>
       <input type="password" id="pa1" placeholder="Nova senha (mín. 8 caracteres)" autocomplete="new-password">
       <input type="password" id="pa2" placeholder="Repita a nova senha" autocomplete="new-password">
@@ -1253,8 +1253,7 @@ function cardAgora(b){
   const exec = executor(b), stt = statusOf(b), [cls,lbl] = CHIP[stt];
   const trocado = exec!==b.medico;
   const x = st(b.pares[0].id);
-  const podeAbrir = user.tipo==='coord' || user.diretor
-                 || (user.tipo==='med' && exec===user.nome);
+  const podeAbrir = user.tipo==='coord' || user.diretor || exec===user.nome;
   return `<div class="card">
     <div class="band ${bandClass(b)}"><span class="d">${b.data.slice(8)}</span>
       <span class="m">${b.h24?'24h':b.turno}</span></div>
@@ -1350,11 +1349,11 @@ function escalaView(){
   const hoje = todayISO();
   const seletor = barraMes();
   const fer = feriadosDe(MES.y);
-  // dias em que o MÉDICO logado tem plantão, com a(s) cor(es) do tipo de serviço
+  // dias em que QUEM ESTÁ LOGADO tem plantão — inclusive a coordenação que cobre
   const meusDias = {};   // iso -> Set de classes de cor
-  if(user.tipo==='med'){ SHIFTS.forEach(s=>{ if(executor(s)===user.nome){
+  SHIFTS.forEach(s=>{ if(meuPlantao(s)){
     (meusDias[s.data] = meusDias[s.data] || new Set()).add(tipoServico(s).cor);
-  }}); }
+  }});
   let cal = ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'].map(w=>`<span class="wd">${w}</span>`).join('');
   for(let i=0;i<off;i++) cal += `<span></span>`;
   const alerta = (user.tipo==='coord'||user.secretaria) ? trocasNaoVistas() : new Set();
@@ -1536,16 +1535,16 @@ function card(s, bloco){
   const exec = executor(s);
   const tr = x.troca;
   const trocado = exec!==s.medico;
-  const isMine = user.tipo==='med' && exec===user.nome;
+  const isMine = exec===user.nome;
   const souEditor = edito(s);          // quem sobe a escala deste setor
   let acts='';
   // fluxo de aceite da troca
   if (tr && tr.status==='pendente'){
-    if (user.tipo==='med' && tr.para===user.nome){
+    if (tr.para===user.nome){
       acts += `<button class="btn ok" onclick="aceitarTroca('${s.id}')">Aceitar troca</button>
                <button class="btn dan" onclick="recusarTroca('${s.id}')">Recusar</button>`;
     }
-    if ((user.tipo==='med' && s.medico===user.nome) || souEditor){
+    if (s.medico===user.nome || souEditor){
       acts += `<button class="btn" onclick="cancelarTroca('${s.id}')">Cancelar solicitação</button>`;
     }
   }
@@ -1554,7 +1553,9 @@ function card(s, bloco){
   }
   // Médico: pode passar plantão (troca). Coordenação: registrar troca + marcar/desmarcar falta.
   if (stt!=='def'){   // vale também para vagas já preenchidas pela coordenação
-    if (user.tipo==='med' && isMine && !dataPassada(s.data))
+    // Quem está escalado passa o próprio plantão. Se também for quem sobe a
+    // escala do setor, usa "Registrar troca" logo abaixo, sem botão repetido.
+    if (isMine && !souEditor && !dataPassada(s.data))
       acts += `<button class="btn warn" onclick="openTroca('${ids}')">Passar plantão</button>`;
     if (souEditor){
       acts += `<button class="btn warn" onclick="openTroca('${ids}')">Registrar troca</button>`;
@@ -1882,7 +1883,8 @@ function leioAlgumaOcorrencia(){
 function podeAddOcor(s){
   if(!user || !s) return false;
   if(statusOf(s)==='def') return false;
-  if(user.tipo==='med') return executor(s)===user.nome;
+  if(meuPlantao(s)) return true;          // o plantão é seu, a ocorrência é sua
+  if(user.tipo==='med') return false;
   return vejoOcorrencia(s);
 }
 function ocorDoMes(){
@@ -2931,7 +2933,12 @@ function openImport(){
     <h3>Importar escala de um novo mês</h3>
     <p>Formato CSV com ponto e vírgula, uma linha por plantão:<br>
     <span class="mono" style="font-size:11px">data;setor;turno;funcao;medico;hora_inicio;hora_fim</span><br>
-    Datas em DD/MM/AAAA ou AAAA-MM-DD · setor EME ou UNI · turno DIA ou NOITE · funções: Plantonista 1, Plantonista 2, Diarista (3º plantonista), Hospitalista, Plantonista · use A DEFINIR para vaga em aberto. Baixe o modelo já preenchido com a escala atual, edite no Excel e salve como CSV.</p>
+    Datas em DD/MM/AAAA ou AAAA-MM-DD · turno DIA ou NOITE · use A DEFINIR para vaga em aberto.
+    Setores que você pode importar: <b>${nomesSetores(setoresQueEdito())}</b>. Baixe o modelo já
+    preenchido com a sua escala atual, edite no Excel e salve como CSV.</p>
+    <p style="color:var(--mut);font-size:12.5px">A importação substitui <b>apenas os setores que
+    estiverem no arquivo</b>. A escala das outras coordenações no mesmo mês, e todos os outros
+    meses, ficam como estão.</p>
     <div class="row" style="margin-bottom:12px">
       <button class="btn" onclick="modeloCSV()">Baixar modelo (escala atual)</button>
       ${MES.custom?`<button class="btn dan" onclick="restoreEscala()">Remover escala deste mês</button>`:''}
@@ -2949,7 +2956,10 @@ function openImport(){
       <button class="btn" onclick="closeOv()">Cancelar</button>
       <button class="btn pri" onclick="importarEscala()">Importar escala do mês</button>
     </div>
-    <p style="margin-top:12px">A importação cria ou atualiza a escala <b>do mês contido no arquivo</b>, para todos os usuários. Os outros meses e todos os registros de plantão são <b>preservados</b>. Se o mês já existir, o app pede confirmação antes de atualizar a grade.</p>
+    <p style="margin-top:12px">A importação cria ou atualiza a escala <b>do mês e dos setores
+    contidos no arquivo</b>, para todos os usuários. Os demais setores, os outros meses e todos os
+    registros de plantão são <b>preservados</b>. Se já houver escala, o app pede confirmação antes
+    de substituir.</p>
   </div>`;
   ov.addEventListener('click',e=>{ if(e.target===ov) closeOv(); });
   document.body.appendChild(ov);
@@ -2984,8 +2994,11 @@ function shareFoto(){
   }
 }
 function modeloCSV(){
+  // Só os setores de quem baixa: é o que ela poderá reimportar.
+  const meus=setoresQueEdito();
   const head='data;setor;turno;funcao;medico;hora_inicio;hora_fim\n';
-  const body=SHIFTS.map(s=>[s.data,s.setor,s.turno,s.papel,s.medico,s.hini,s.hfim].join(';')).join('\n');
+  const body=SHIFTS.filter(s=>meus.includes(s.setor))
+    .map(s=>[s.data,s.setor,s.turno,s.papel,s.medico,s.hini,s.hfim].join(';')).join('\n');
   const blob=new Blob(['\uFEFF'+head+body],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
   a.download=`modelo_escala_${MES.m}_${MES.y}.csv`; a.click();
@@ -3743,39 +3756,73 @@ function importarEscala(){
     if(!c[3]){ err.textContent=`Linha ${i+1}: função vazia.`; err.style.display='block'; return; }
     if(!c[4]){ err.textContent=`Linha ${i+1}: médico vazio — use A DEFINIR para vaga em aberto.`; err.style.display='block'; return; }
     n++;
-    shifts.push({ id:'I'+String(n).padStart(4,'0'), data, dia:wdPT(data), setor:sg, turno,
+    // O id carrega setor e mês: não colide com o plantão de outra coordenação
+    // no mesmo mês, que permanece no banco.
+    shifts.push({ id:'I'+sg+'-'+data.slice(0,7).replace('-','')+'-'+String(n).padStart(3,'0'),
+      data, dia:wdPT(data), setor:sg, turno,
       papel:c[3], medico:c[4], hini:c[5]||(turno==='NOITE'?'19:00':'07:00'), hfim:c[6]||(turno==='NOITE'?'07:00':'19:00') });
   }
   if(!shifts.length){ err.textContent='Nenhum plantão válido encontrado no arquivo.'; err.style.display='block'; return; }
   const meses=[...new Set(shifts.map(s=>s.data.slice(0,7)))];
   if(meses.length>1){ err.textContent=`O arquivo mistura meses diferentes (${meses.join(', ')}). Importe um mês por vez.`; err.style.display='block'; return; }
   const ym = meses[0];
-  const existente = ESCALAS[ym] && ESCALAS[ym].shifts && ESCALAS[ym].shifts.length;
+  /* Só os setores do arquivo são tocados, e só os que são de quem importa.
+     Antes a importação trocava o mês inteiro: subir a UTI apagava a
+     Emergência, a Internação, a Ortopedia e a Cirurgia Geral daquele mês,
+     sem aviso nenhum. */
+  const sgs = [...new Set(shifts.map(s=>s.setor))];
+  const meus = setoresQueEdito();
+  const alheios = sgs.filter(sg=>!meus.includes(sg));
+  if(alheios.length){
+    err.textContent=`O arquivo traz plantões de ${nomesSetores(alheios)}, que não é seu. `
+      + `Cada coordenação importa a escala do seu próprio setor — você importa `
+      + `${nomesSetores(meus)}.`;
+    err.style.display='block'; return;
+  }
+  const antigos = (ESCALAS[ym] && ESCALAS[ym].shifts) || [];
+  const mantidos = antigos.filter(s=>!sgs.includes(s.setor));
+  const trocados = antigos.length - mantidos.length;
+  const outrosSg = [...new Set(mantidos.map(s=>s.setor))];
   const outrosMeses = mesesDisponiveis().filter(k=>k!==ym);
-  // Confirmação clara, deixando explícito que SÓ o mês do arquivo é afetado
-  const msg = existente
-    ? `Já existe escala para ${rotuloMes(ym)} (${ESCALAS[ym].shifts.length} plantões). Deseja SUBSTITUIR a grade de ${rotuloMes(ym)} por esta nova (${shifts.length} plantões)?\n\nOs registros de plantão (entradas, trocas, internações) NÃO são apagados.${outrosMeses.length?`\nOs outros meses (${outrosMeses.map(rotuloMes).join(', ')}) NÃO são afetados.`:''}`
-    : `Importar a escala de ${rotuloMes(ym)} (${shifts.length} plantões)?${outrosMeses.length?`\n\nOs outros meses já cadastrados (${outrosMeses.map(rotuloMes).join(', ')}) NÃO são afetados.`:''}`;
+  const msg = (trocados
+    ? `Já existe escala de ${nomesSetores(sgs)} em ${rotuloMes(ym)} (${trocados} plantões). `
+      + `Deseja SUBSTITUIR por esta nova (${shifts.length} plantões)?`
+    : `Importar a escala de ${nomesSetores(sgs)} em ${rotuloMes(ym)} (${shifts.length} plantões)?`)
+    + `\n\nOs registros de plantão (entradas, trocas, internações) NÃO são apagados.`
+    + (outrosSg.length?`\nOs outros setores deste mês (${nomesSetores(outrosSg)}) NÃO são afetados.`:'')
+    + (outrosMeses.length?`\nOs outros meses (${outrosMeses.map(rotuloMes).join(', ')}) NÃO são afetados.`:'');
   if(!confirm(msg)) return;
   closeOv();
-  const info=`${shifts.length} plantões, em ${new Date().toLocaleString('pt-BR')} por ${autor()}`;
-  log((existente?'Escala SUBSTITUÍDA em ':'Escala importada para ')+rotuloMes(ym), info);
-  // PROTEÇÃO: grava APENAS a chave deste mês. Impossível atingir outra gaveta.
-  ESCALAS[ym]={shifts, info};
+  const info=`${nomesSetores(sgs)} · ${shifts.length} plantões, em ${new Date().toLocaleString('pt-BR')} por ${autor()}`;
+  log((trocados?'Escala SUBSTITUÍDA · ':'Escala importada · ')+nomesSetores(sgs),
+      rotuloMes(ym)+' · '+info);
+  ESCALAS[ym] = {...(ESCALAS[ym]||{}),
+    shifts:[...mantidos,...shifts].sort((a,b)=>a.data.localeCompare(b.data)), info};
+  marcarRascunho(ym, sgs, false);   // veio pronta da coordenação: já vale para a equipe
   mesAtivo = ym;
-  supa.from('estado').upsert({chave:'escala:'+ym, valor:ESCALAS[ym], atualizado_por:autor()}, {onConflict:'chave'})
-    .then(({error})=>{ if(error){ toast('Falha ao publicar a escala no banco.'); console.error(error);} else { toast('Escala de '+rotuloMes(ym)+' salva. Outros meses preservados.'); } });
+  gravarMes(ym, 'Escala de '+nomesSetores(sgs)+' em '+rotuloMes(ym)+' salva.',
+            'Falha ao publicar a escala no banco.');
   loadEscala(); selSetor='TODOS'; render();
 }
 function restoreEscala(){
   const ym = MES.ym;
-  if(!confirm(`Remover a escala de ${rotuloMes(ym)}? Os registros de plantão desse mês permanecem no banco (auditoria preservada), mas a grade some da visualização até nova importação.`)) return;
+  const meus = setoresQueEdito();
+  const e = ESCALAS[ym];
+  if(!e || !e.shifts){ toast('Este mês não tem escala.'); return; }
+  const sgs = [...new Set(e.shifts.map(s=>s.setor))].filter(sg=>meus.includes(sg));
+  if(!sgs.length){ toast('Você não tem escala neste mês para remover.'); return; }
+  const restam = e.shifts.filter(s=>!sgs.includes(s.setor));
+  const quantos = e.shifts.length - restam.length;
+  if(!confirm(`Remover a escala de ${nomesSetores(sgs)} em ${rotuloMes(ym)} (${quantos} plantões)?`
+    + `\n\nOs registros de plantão permanecem no banco (auditoria preservada), mas a grade some `
+    + `da visualização até nova importação.`
+    + (restam.length?`\nOs outros setores deste mês (${nomesSetores([...new Set(restam.map(s=>s.setor))])}) NÃO são afetados.`:''))) return;
   closeOv();
-  log('Escala removida de '+rotuloMes(ym),'grade descartada; registros preservados');
-  delete ESCALAS[ym];
-  if(supa) supa.from('estado').upsert({chave:'escala:'+ym, valor:{shifts:[],info:''}, atualizado_por:autor()})
-    .then(({error})=>{ if(error) toast('Falha ao atualizar o banco.'); });
-  mesAtivo=null; loadEscala(); render(); toast('Escala de '+rotuloMes(ym)+' removida.');
+  log('Escala removida · '+nomesSetores(sgs), rotuloMes(ym)+` · ${quantos} plantões descartados; registros preservados`);
+  ESCALAS[ym] = {...e, shifts:restam};
+  marcarRascunho(ym, sgs, false);
+  gravarMes(ym, null, 'Falha ao atualizar o banco.');
+  loadEscala(); render(); toast('Escala de '+nomesSetores(sgs)+' removida.');
 }
 
 /* ---------- Internações (plantões da Emergência) ---------- */
@@ -4344,6 +4391,11 @@ function meusSetores(){
   return lista.length ? todos.filter(x=>lista.includes(x)) : todos;
 }
 function alcancaSetor(sg){ return meusSetores().includes(sg); }
+/* Estar escalado não depende de perfil. A coordenação cobre falta, e nesse dia
+   ela é plantonista como qualquer outro: o dia aparece marcado no calendário
+   dela, ela passa o plantão e aceita troca. O que ela NÃO perde são os poderes
+   de coordenação sobre o próprio setor. */
+function meuPlantao(s){ return !!(user && user.nome && s && executor(s)===user.nome); }
 /* ---------- O que todo mundo enxerga ----------
    Saber quem está no hospital hoje, em qualquer setor, é informação de todos:
    foi por isso que as outras escalas entraram no app. Agora e Escala mostram
