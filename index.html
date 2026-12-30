@@ -451,7 +451,7 @@ const LOGO = "data:image/png;base64," + DB.logo;
 /* ================= CONFIGURAÇÃO DO BANCO (Supabase) =================
    Cole abaixo a Project URL e a chave "anon public" do seu projeto
    (Supabase > Settings > API). Sem isso o app mostra a tela de configuração. */
-const VERSAO = "v30 · 03/12/2026";   // aparece no fim da tela inicial
+const VERSAO = "v31 · 30/12/2026";   // aparece no fim da tela inicial
 const SUPABASE_URL = "https://ezptrpezbjodpdpahukf.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV6cHRycGV6YmpvZHBkcGFodWtmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY1NTA0MTEsImV4cCI6MjEwMjEyNjQxMX0.fHSXbJtGHq9pfiQMzuIq_NQ59MDydVjpu2SUZlSo9Ug";
 /* ==================================================================== */
@@ -518,6 +518,23 @@ function carregarAud(){
   });
 }
 let canal=null, poll=null;
+/* Virada do mês com o app aberto: quem estava no mês corrente passa sozinho para
+   o novo. Quem abriu de propósito outro mês continua onde está. */
+let ymRelogio = ymAtual();
+function acompanharVirada(){
+  const novo = ymAtual();
+  if(novo===ymRelogio) return false;
+  if(!mesesDisponiveis().includes(novo)) return false;   // tenta de novo no próximo ciclo
+  const anterior = ymRelogio;
+  ymRelogio = novo;
+  if(mesAtivo!==anterior) return false;
+  mesAtivo = novo; selDate = null; loadEscala();
+  return true;
+}
+document.addEventListener('visibilitychange', ()=>{
+  if(document.hidden || !user || document.getElementById('ov')) return;
+  if(acompanharVirada() || tab==='agora') render();
+});
 function assinarTempoReal(){
   if(canal||!supa) return;
   canal = supa.channel('estado-sync').on('postgres_changes',
@@ -536,6 +553,7 @@ function assinarTempoReal(){
       await carregarNuvem();
       selDate = manterData; tab = manterTab; selSetor = manterSetor;
       if(ESCALAS[manterMes]) mesAtivo = manterMes;
+      acompanharVirada();
       render();
     }
   }, 60000);
@@ -667,10 +685,14 @@ function mesesDisponiveis(){
    do mês inteiro — a Ortopedia pode estar em rascunho enquanto a Emergência
    já está publicada. O formato antigo (rascunho:true, mês todo) continua
    sendo lido para não quebrar o que já está gravado. */
+// Escala automática (Urologia) nunca é rascunho: ninguém a sobe, então ninguém
+// poderia publicá-la. Nasce visível para a equipe.
+function ehAutomatica(sg){ return !!(SETORES[sg]||{}).autoEscala; }
 function rascDe(e){
   if(!e) return [];
-  if(e.rascunho===true) return [...new Set((e.shifts||[]).map(s=>s.setor))];
-  return Array.isArray(e.rasc) ? e.rasc.filter(sg=>!!SETORES[sg]) : [];
+  const lista = e.rascunho===true ? [...new Set((e.shifts||[]).map(s=>s.setor))]
+              : (Array.isArray(e.rasc) ? e.rasc : []);
+  return lista.filter(sg=>!!SETORES[sg] && !ehAutomatica(sg));
 }
 function rascSetores(ym){ return rascDe(ESCALAS[ym]); }
 function setorEmRascunho(ym, sg){ return rascSetores(ym).includes(sg); }
@@ -1329,13 +1351,16 @@ function cardAgora(b){
     </div></div>`;
 }
 function abrirNaEscala(data, sg){     // 'sg', não 'setor': setor() é função do app
+  const ym = data.slice(0,7);
+  if(ym!==mesAtivo && ESCALAS[ym]){ mesAtivo = ym; loadEscala(); }
   selDate = data;
   selSetor = vejoSetor(sg) ? sg : 'TODOS';
   tab = 'escala'; render(); window.scrollTo(0,0);
 }
 function agoraView(){
-  const d = todayISO();
-  const list = SHIFTS.filter(s=>s.data===d);
+  // "Agora" é sempre o dia do relógio, qualquer que seja o mês aberto na escala.
+  const d = hojeISO(), ymHoje = d.slice(0,7);
+  const list = shiftsPubl(ymHoje, (ESCALAS[ymHoje]||{}).shifts).filter(s=>s.data===d);
   const hoje = new Date(d+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long', day:'2-digit', month:'long'});
   const alcance = setoresVisiveis();
   // todos os setores presenciais com plantão hoje — a tela existe para isso
@@ -3231,7 +3256,10 @@ function mesclarMes(meu, remoto){
   if(!meu) return remoto;
   const meus = setoresQueEdito();
   if(!meus.length) return remoto;                 // quem não sobe escala não grava escala
-  const souDono = sg => meus.includes(sg);
+  // A automática não tem dono: vale a do banco; se lá ainda não existe, entra a
+  // que acabou de ser gerada junto. Sem isso ela era descartada ao salvar.
+  const temNoBanco = sg => (remoto.shifts||[]).some(s=>s.setor===sg);
+  const souDono = sg => meus.includes(sg) || (ehAutomatica(sg) && !temNoBanco(sg));
   const shifts = [...(meu.shifts||[]).filter(s=>souDono(s.setor)),
                   ...(remoto.shifts||[]).filter(s=>!souDono(s.setor))]
                  .sort((a,b)=>a.data.localeCompare(b.data));
@@ -3628,7 +3656,7 @@ function gerarEscala(){
     + `${nomesSetores(gerar)}, ${shifts.length} plantões`;
   log('Escala GERADA · '+nomesSetores(gerar), rotuloMes(ym)+' · '+info
       +` · ${preenchidos} preenchidos por regras`);
-  if(novoMes) ESCALAS[ym]={shifts, info, rasc:[...alvo,...auto]};
+  if(novoMes) ESCALAS[ym]={shifts, info, rasc:[...alvo]};
   else {
     ESCALAS[ym].shifts=[...ESCALAS[ym].shifts,...shifts].sort((a,b)=>a.data.localeCompare(b.data));
     ESCALAS[ym].info=(ESCALAS[ym].info?ESCALAS[ym].info+' | ':'')+info;
